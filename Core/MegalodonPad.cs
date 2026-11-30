@@ -92,6 +92,9 @@ public static class MegalodonPad
     public static string BackupDirectory =>
         Path.Combine(AppSettings.Directory, "pad-backups");
 
+    /// <summary>QMK RGB_MATRIX_SOLID_COLOR — always mode 1 in QMK's effect list.</summary>
+    private const byte SolidColorEffect = 1;
+
     /// <summary>Reads the global RGB-matrix lighting: [brightness, effect, speed, hue, sat]. Null if unavailable.</summary>
     public static int[]? ReadLighting()
     {
@@ -109,14 +112,16 @@ public static class MegalodonPad
     }
 
     /// <summary>
-    /// Sets the pad's global RGB-matrix hue/saturation (QMK 0–255). Keeps the
-    /// current brightness/effect/speed. When <paramref name="saveToEeprom"/> is
-    /// true, persists so it survives unplug.
+    /// Sets the pad's global RGB-matrix hue/saturation (QMK 0–255) and switches
+    /// to the solid-color effect so the color actually shows (cycling effects
+    /// like the default rainbow ignore hue). Keeps brightness/speed. When
+    /// <paramref name="saveToEeprom"/> is true, persists so it survives unplug.
     /// </summary>
     public static void WriteLightingColor(Color color, bool saveToEeprom = true)
     {
         ColorToHueSat(color, out var hue, out var sat);
         using var stream = OpenStream();
+        Command(stream, 0x07, 0x03, 2, SolidColorEffect);
         Command(stream, 0x07, 0x03, 4, hue, sat);
         if (saveToEeprom) Command(stream, 0x09);
     }
