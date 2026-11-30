@@ -345,6 +345,8 @@ internal sealed class SettingsForm : Form
             BackColor = Theme.Bg,
         }, 0, 1);
         content.Dock = DockStyle.Fill;
+        // Card stacks can outgrow the window; let them scroll.
+        if (content is FlowLayoutPanel flow) flow.AutoScroll = true;
         layout.Controls.Add(content, 0, 2);
         page.Controls.Add(layout);
         return page;
@@ -1688,6 +1690,7 @@ internal sealed class SettingsForm : Form
         stack.Controls.Add(MakeCard(
             ("Numpad desktop jumps", "Ctrl+Win+Numpad 1-9 jumps to that virtual desktop (NumLock on)", _numpadCheck),
             ("Calculator key fix", "Calculator key launches or focuses Calculator", _calculatorCheck)));
+        stack.Controls.Add(BuildBrightnessCard());
         _startupCheck = new ToggleSwitch();
         _startupCheck.CheckedChanged += (_, _) => OnStartupChanged();
         stack.Controls.Add(MakeCard(("Start with Windows", "Launches Switchboard automatically at sign-in", _startupCheck)));
@@ -1715,6 +1718,95 @@ internal sealed class SettingsForm : Form
     private void UpdateWisprSubSettingsEnabled()
     {
         _wisprAutoSubmitCheck.Enabled = _wisprCursorCheck.Checked;
+    }
+
+    // ---- Monitor brightness ----
+
+    private MonitorBrightness? _brightness;
+    private readonly List<(MonitorBrightness.Monitor Monitor, Slider Slider, Label Label)> _brightnessRows = [];
+    private bool _syncingBrightness;
+
+    /// <summary>A card with a "Link monitors" toggle and one slider per DDC/CI
+    /// monitor. Linked: moving any slider moves them all to the same level.
+    /// Monitors are probed off the UI thread since DDC reads block.</summary>
+    private Panel BuildBrightnessCard()
+    {
+        var card = new Panel { Width = CardWidth, Height = 90, BackColor = Theme.PanelAlt, Margin = new Padding(0, 0, 0, 14) };
+        var linkToggle = new ToggleSwitch { Checked = _settings.BrightnessLinked };
+        linkToggle.CheckedChanged += (_, _) =>
+        {
+            _settings.BrightnessLinked = linkToggle.Checked;
+            _settings.Save();
+        };
+        var header = MakeCard(("Monitor brightness", "Link monitors: one slider moves them all", linkToggle));
+        header.Margin = Padding.Empty;
+        card.Controls.Add(header);
+        var status = new Label
+        {
+            Text = "Looking for monitors…", Font = Theme.Caption, ForeColor = Theme.Subtle, AutoSize = true,
+            Location = new Point(18, header.Bottom + 4), BackColor = Theme.PanelAlt,
+        };
+        card.Controls.Add(status);
+        card.Height = status.Bottom + 14;
+
+        Task.Run(MonitorBrightness.Discover).ContinueWith(t =>
+        {
+            if (t.IsFaulted)
+            {
+                Log.Info($"Brightness: monitor scan failed: {t.Exception?.GetBaseException().Message}");
+                status.Text = "Couldn't read monitor brightness";
+                return;
+            }
+            if (IsDisposed) { t.Result.Dispose(); return; }
+            _brightness = t.Result;
+            FormClosed += (_, _) => _brightness?.Dispose();
+            card.Controls.Remove(status);
+            if (_brightness.Monitors.Count == 0)
+            {
+                status.Text = "No monitors with DDC/CI brightness found";
+                card.Controls.Add(status);
+                return;
+            }
+            var y = header.Bottom + 4;
+            var i = 1;
+            foreach (var m in _brightness.Monitors)
+            {
+                var label = new Label
+                {
+                    Font = Theme.Caption, ForeColor = Theme.Subtle, AutoSize = true,
+                    Location = new Point(18, y), BackColor = Theme.PanelAlt,
+                };
+                var slider = new Slider { Minimum = 0, Maximum = 100, Location = new Point(18, y + 22), Width = CardWidth - 36 };
+                slider.Value = MonitorBrightness.GetPercent(m);
+                label.Text = $"Monitor {i++}: {slider.Value}%";
+                slider.ValueChanged += (_, _) => OnBrightnessSlider(slider);
+                card.Controls.Add(label);
+                card.Controls.Add(slider);
+                _brightnessRows.Add((m, slider, label));
+                y = slider.Bottom + 10;
+            }
+            card.Height = y + 6;
+        }, TaskScheduler.FromCurrentSynchronizationContext());
+
+        return card;
+    }
+
+    private void OnBrightnessSlider(Slider source)
+    {
+        if (_syncingBrightness) return;
+        _syncingBrightness = true;
+        try
+        {
+            for (var i = 0; i < _brightnessRows.Count; i++)
+            {
+                var (monitor, slider, label) = _brightnessRows[i];
+                if (slider != source && !_settings.BrightnessLinked) continue;
+                slider.Value = source.Value;
+                label.Text = $"Monitor {i + 1}: {slider.Value}%";
+                MonitorBrightness.SetPercent(monitor, slider.Value);
+            }
+        }
+        finally { _syncingBrightness = false; }
     }
 
     private void OnStartupChanged()
