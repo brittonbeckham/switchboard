@@ -50,6 +50,9 @@ public sealed class AppSettings
     /// </summary>
     public bool WisprAutoSubmitEnabled { get; set; }
 
+    /// <summary>Monitor brightness sliders move together.</summary>
+    public bool BrightnessLinked { get; set; } = true;
+
     /// <summary>Pad positions (label keys) whose HUD pop-up is silenced.</summary>
     public List<string> MutedHudKeys { get; set; } = [];
 
