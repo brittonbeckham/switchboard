@@ -27,6 +27,7 @@ internal sealed class WisprCursorHighlightService : IDisposable
 
     private readonly AppSettings _settings;
     private readonly WisprCursorRing _ring = new();
+    private readonly WisprDictationCues _cues = new();
     private readonly System.Windows.Forms.Timer _poll = new() { Interval = 200 };
     private readonly SynchronizationContext? _ui;
     private bool _dictating;
@@ -95,7 +96,7 @@ internal sealed class WisprCursorHighlightService : IDisposable
             _ = GetAsyncKeyState(VkEscape);
             _clipboardBaseline = ReadClipboardText();
             _dictating = true;
-            _ring.SetActive(true);
+            SetIndicators(true);
             return;
         }
 
@@ -105,7 +106,7 @@ internal sealed class WisprCursorHighlightService : IDisposable
         // Escape while the session is ending → treat as cancel (no auto-submit).
         var cancelled = (GetAsyncKeyState(VkEscape) & 0x8000) != 0
                         || (GetAsyncKeyState(VkEscape) & 0x0001) != 0;
-        _ring.SetActive(false);
+        SetIndicators(false);
 
         if (!autoSubmit || cancelled)
         {
@@ -115,6 +116,13 @@ internal sealed class WisprCursorHighlightService : IDisposable
         }
 
         StartAutoSubmit(baseline);
+    }
+
+    /// <summary>Ring, sounds, and taskbar badges all follow dictation state together.</summary>
+    private void SetIndicators(bool active)
+    {
+        _ring.SetActive(active);
+        _cues.SetActive(active);
     }
 
     private void StartAutoSubmit(string? clipboardBaseline)
@@ -377,8 +385,9 @@ internal sealed class WisprCursorHighlightService : IDisposable
         _poll.Stop();
         _poll.Dispose();
         _ring.AutoSubmitChanged -= OnAutoSubmitChanged;
-        _ring.SetActive(false);
+        SetIndicators(false);
         _ring.Dispose();
+        _cues.Dispose();
     }
 
     [DllImport("user32.dll")]

@@ -7,7 +7,7 @@ namespace Switchboard.Core;
 /// vendor software (Logi Options+) uses: a device-level master mute, so every
 /// app capturing from the endpoint receives silence.
 /// </summary>
-public static class AudioControl
+public static partial class AudioControl
 {
     /// <summary>Toggles mute on all active capture endpoints (state taken from the default mic).
     /// Returns the new muted state and how many devices were switched.</summary>
